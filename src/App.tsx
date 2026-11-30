@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createClient } from '@supabase/supabase-js';
 import { Search, Plus, LayoutGrid, List, Star, Heart, Pencil, Copy, Trash2, X, MapPin, Store, Calendar, TrendingUp, Package, Flame, ChevronDown, Sparkles, Footprints, ArrowRight, Minus, Sun, Moon, KeyRound, Eye, EyeOff, Loader2, PlugZap, LogOut, User as UserIcon, Mail, Lock, ShieldCheck } from 'lucide-react';
 import spizikePhoto from './assets/f886d4434b5f6aac-img-u7533016724858984216-1.jpg';
 import violetOrePhoto from './assets/0022109fce4c9665-img-u7533016724858984216-5.jpg';
@@ -56,15 +57,40 @@ function pcWrite(collection: string, records: any[]) {
   localStorage.setItem('mc_pc_' + collection + '_v2', JSON.stringify(records));
 }
 function pcId() { return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
+const supabaseUrl = (import.meta as any).env?.VITE_SUPABASE_URL as string | undefined;
+const supabaseKey = (import.meta as any).env?.VITE_SUPABASE_ANON_KEY as string | undefined;
+const supabase = (supabaseUrl && supabaseKey) ? createClient(supabaseUrl, supabaseKey) : null;
 async function api(action: string, args: Record<string, unknown>) {
-  // 1) Intenta nube (cuando esta publicado)
-  try {
-    const res = await fetch("actions", { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, args }) });
-    const json = await res.json().catch(() => ({}));
-    if (res.ok && !json.error) return json.data;
-  } catch {}
-  // 2) Fallback PC: localStorage, mismo formato. Por esto en PC ya no dice incorrecto.
   const collection = String((args as any).collection || '');
+  if (supabase) {
+    try {
+      if (action === 'records.list') {
+        const { data, error } = await supabase.from(collection).select('*');
+        if (error) throw error;
+        return { records: (data || []).map((r: any) => ({ id: r.id, value: r })) };
+      }
+      if (action === 'records.create') {
+        const val: any = (args as any).value || {};
+        const id = 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+        const row = { id, ...val };
+        const { error } = await supabase.from(collection).insert(row);
+        if (error) throw error;
+        return { id };
+      }
+      if (action === 'records.replace') {
+        const val: any = (args as any).value || {};
+        const row = { id: (args as any).id, ...val };
+        const { error } = await supabase.from(collection).upsert(row);
+        if (error) throw error;
+        return {};
+      }
+      if (action === 'records.delete') {
+        const { error } = await supabase.from(collection).delete().eq('id', (args as any).id);
+        if (error) throw error;
+        return {};
+      }
+    } catch (e) { console.warn('Supabase fallo, uso localStorage', e); }
+  }
   if (action === 'records.list') {
     return { records: pcRead(collection).map((r: any) => ({ id: r.id, value: r.value })) };
   }
@@ -89,7 +115,6 @@ async function api(action: string, args: Record<string, unknown>) {
   }
   return {};
 }
-
 type LogicalUser = { id: string; name: string; email: string; passwordHash: string; passwordSalt: string };
 type LogicalSneaker = Sneaker & { id: string };
 type LogicalStore = { users: LogicalUser[]; sneakers: LogicalSneaker[]; session: { userId: string; name: string; email: string } | null };
@@ -295,7 +320,13 @@ export default function App() {
         const admin = store.users.find(u => normalizeEmail(u.email) === ADMIN_EMAIL);
         if (admin) {
           await storageLogico.migrateLegacy(store, admin.id);
-          // NO tocar los pares de otros usuarios: cada uno ve solo los suyos.
+          const freshSneakers = await storageLogico.loadSneakers();
+          // SOLO PARES: si los pares quedaron con un id viejo, pasarlos a este admin
+          for (const s of freshSneakers) {
+            if (s.ownerId !== admin.id) {
+              await storageLogico.replaceSneaker({ ...s, ownerId: admin.id });
+            }
+          }
           const misPares = (await storageLogico.loadSneakers()).filter(s => s.ownerId === admin.id);
           if (!misPares.length) {
             for (const row of EXAMPLES) {
@@ -350,9 +381,9 @@ export default function App() {
       await claimLegacyFor(me.id, freshUsers.length);
       setLoading(true);
       await reloadRecordsFor(me.id);
-      // SOLO ADMIN: solo Hache crea los 6 de ejemplo. Los demás usuarios arrancan VACÍOS.
+      // SOLO PARES: si al entrar no tenés pares, crear los 6 solo (Opción A)
       const misParesAlEntrar = (await storageLogico.loadSneakers()).filter(s => s.ownerId === me.id);
-      if (!misParesAlEntrar.length && normalizeEmail(me.email) === ADMIN_EMAIL) {
+      if (!misParesAlEntrar.length) {
         for (const row of EXAMPLES) {
           await storageLogico.createSneaker(toSneaker(row, me.id) as Omit<LogicalSneaker, 'id'>, `ejemplo-${me.id}-${row.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${Date.now()}`);
         }
