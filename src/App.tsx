@@ -295,13 +295,7 @@ export default function App() {
         const admin = store.users.find(u => normalizeEmail(u.email) === ADMIN_EMAIL);
         if (admin) {
           await storageLogico.migrateLegacy(store, admin.id);
-          const freshSneakers = await storageLogico.loadSneakers();
-          // SOLO PARES: si los pares quedaron con un id viejo, pasarlos a este admin
-          for (const s of freshSneakers) {
-            if (s.ownerId !== admin.id) {
-              await storageLogico.replaceSneaker({ ...s, ownerId: admin.id });
-            }
-          }
+          // NO tocar los pares de otros usuarios: cada uno ve solo los suyos.
           const misPares = (await storageLogico.loadSneakers()).filter(s => s.ownerId === admin.id);
           if (!misPares.length) {
             for (const row of EXAMPLES) {
@@ -356,9 +350,9 @@ export default function App() {
       await claimLegacyFor(me.id, freshUsers.length);
       setLoading(true);
       await reloadRecordsFor(me.id);
-      // SOLO PARES: si al entrar no tenés pares, crear los 6 solo (Opción A)
+      // SOLO ADMIN: solo Hache crea los 6 de ejemplo. Los demás usuarios arrancan VACÍOS.
       const misParesAlEntrar = (await storageLogico.loadSneakers()).filter(s => s.ownerId === me.id);
-      if (!misParesAlEntrar.length) {
+      if (!misParesAlEntrar.length && normalizeEmail(me.email) === ADMIN_EMAIL) {
         for (const row of EXAMPLES) {
           await storageLogico.createSneaker(toSneaker(row, me.id) as Omit<LogicalSneaker, 'id'>, `ejemplo-${me.id}-${row.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${Date.now()}`);
         }
@@ -612,9 +606,9 @@ export default function App() {
         <p className="text-base font-black">📸 Foto del par - Arrastrá o subí</p>
         <div onDragOver={(e) => { e.preventDefault(); (e.currentTarget as HTMLDivElement).style.borderColor = 'var(--accent)'; }} onDragLeave={(e) => { (e.currentTarget as HTMLDivElement).style.borderColor = ''; }} onDrop={(e) => { e.preventDefault(); (e.currentTarget as HTMLDivElement).style.borderColor = ''; const f = e.dataTransfer.files?.[0]; if (!f) return; const r = new FileReader(); r.onload = () => setForm({ ...form, photoData: String(r.result || '') }); r.readAsDataURL(f); }} className="mt-3 rounded-2xl border-2 border-dashed border-[var(--line)] bg-[var(--surface)] p-4 text-center">
           {form.photoData ? <img src={form.photoData} alt="Vista previa" className="mx-auto max-h-48 rounded-xl object-cover" /> : <p className="text-sm font-bold text-[var(--muted)]">Arrastrá la foto acá 👆<br />En celular tocá el botón de abajo 📱</p>}
-          <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-full bg-[var(--accent)] px-5 py-3 text-sm font-black text-[var(--on-accent)]">📸 Elegir foto de tu PC o Celular<input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; const r = new FileReader(); r.onload = () => setForm({ ...form, photoData: String(r.result || '') }); r.readAsDataURL(f); }} /></label>
+          <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-full bg-[var(--accent)] px-5 py-3 text-sm font-black text-[var(--on-accent)]">📸 Elegir foto de tu PC<input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; const r = new FileReader(); r.onload = () => setForm({ ...form, photoData: String(r.result || '') }); r.readAsDataURL(f); }} /></label>
           {form.photoData ? <button type="button" onClick={() => setForm({ ...form, photoData: '' })} className="ml-2 rounded-full border px-4 py-3 text-sm font-bold">Quitar foto</button> : null}
-          <p className="mt-2 text-xs font-bold text-[var(--muted)]">Se guarda sola al apretar Guardar par.</p>
+          <p className="mt-2 text-xs font-bold text-[var(--muted)]">Se guarda sola al apretar Guardar par. Sin Drive, sin Form.</p>
         </div>
         <label className="mt-3 block text-xs font-black uppercase">Nota para la foto <span className="font-medium normal-case text-[var(--muted)]">(opcional)</span><input value={form.photoNote} onChange={e => setForm({ ...form, photoNote: e.target.value })} placeholder="Ej: foto de frente" className={inputCls} /></label>
       </div>
