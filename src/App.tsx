@@ -321,9 +321,9 @@ export default function App() {
         if (admin) {
           await storageLogico.migrateLegacy(store, admin.id);
           const freshSneakers = await storageLogico.loadSneakers();
-          // SOLO PARES: si los pares quedaron con un id viejo, pasarlos a este admin
+          // SOLO pares SIN dueño se le dan al admin, nunca robar los de otros usuarios
           for (const s of freshSneakers) {
-            if (s.ownerId !== admin.id) {
+            if (!s.ownerId) {
               await storageLogico.replaceSneaker({ ...s, ownerId: admin.id });
             }
           }
@@ -381,13 +381,15 @@ export default function App() {
       await claimLegacyFor(me.id, freshUsers.length);
       setLoading(true);
       await reloadRecordsFor(me.id);
-      // SOLO PARES: si al entrar no tenés pares, crear los 6 solo (Opción A)
-      const misParesAlEntrar = (await storageLogico.loadSneakers()).filter(s => s.ownerId === me.id);
-      if (!misParesAlEntrar.length) {
-        for (const row of EXAMPLES) {
-          await storageLogico.createSneaker(toSneaker(row, me.id) as Omit<LogicalSneaker, 'id'>, `ejemplo-${me.id}-${row.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${Date.now()}`);
+      // SOLO ADMIN recibe los 6 de ejemplo, y solo una vez. Los demas usuarios nuevos empiezan en 0.
+      if (isAdminEmail(me.email)) {
+        const misParesAlEntrar = (await storageLogico.loadSneakers()).filter(s => s.ownerId === me.id);
+        if (!misParesAlEntrar.length) {
+          for (const row of EXAMPLES) {
+            await storageLogico.createSneaker(toSneaker(row, me.id) as Omit<LogicalSneaker, 'id'>, `ejemplo-${me.id}-${row.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${Date.now()}`);
+          }
+          await reloadRecordsFor(me.id);
         }
-        await reloadRecordsFor(me.id);
       }
       setLoading(false);
       setAuthNotice(`Hola, ${me.name}.`);
